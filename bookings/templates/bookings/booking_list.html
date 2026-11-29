@@ -11,6 +11,7 @@
             <option value="all" {% if status_filter == "all" %}selected{% endif %}>Все статусы</option>
             <option value="active" {% if status_filter == "active" %}selected{% endif %}>Только активные</option>
             <option value="cancelled" {% if status_filter == "cancelled" %}selected{% endif %}>Только отменённые</option>
+            <option value="completed" {% if status_filter == "completed" %}selected{% endif %}>Только завершённые</option>
         </select>
         <button type="submit">Фильтровать</button>
         <a href="{% url 'bookings:booking_list' %}">Сбросить</a>
@@ -20,10 +21,10 @@
         {% for b in bookings %}
             <li style="margin-bottom: 10px;">
                 <a href="{% url 'bookings:booking_detail' b.id %}">Бронь №{{ b.id }}</a>:
-                <a href="{% url 'excursions:excursion_detail' b.excursion.id %}">{{ b.excursion.title }}</a>
+                <a href="{{ b.excursion.get_absolute_url }}">{{ b.excursion.title }}</a>
                 — клиент <strong>{{ b.user.full_name }}</strong>, дата <strong>{{ b.date }}</strong> ({{ b.participants }} чел.)
                 {% include "bookings/includes/booking_status.html" %}
-                {% if not b.is_cancelled %}
+                {% if b.status == b.Status.ACTIVE %}
                     <form method="post" action="{% url 'bookings:cancel_booking' b.id %}" style="display: inline; margin-left: 8px;">
                         {% csrf_token %}
                         <button type="submit">Отменить</button>

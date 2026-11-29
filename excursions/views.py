@@ -28,7 +28,7 @@ def excursion_list(request):
         .filter(is_active=True)
         .annotate(
             active_bookings_count=Count(
-                "bookings", filter=Q(bookings__is_cancelled=False)
+                "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
             )
         )
     )
@@ -42,7 +42,7 @@ def excursion_list(request):
         queryset = queryset.filter(price__lte=int(max_price))
 
     sort_param = request.GET.get("sort", "title")
-    queryset = queryset.order_by(ALLOWED_SORTS.get(sort_param, "title"))
+    queryset = queryset.order_by(ALLOWED_SORTS.get(sort_param, "title"), "id")
 
     search_query = request.GET.get("q", "").strip()
     if search_query:
@@ -75,10 +75,10 @@ def excursion_list(request):
     return render(request, "excursions/excursion_list.html", context)
 
 
-def excursion_detail(request, excursion_id):
+def excursion_detail(request, slug):
     excursion = get_object_or_404(
         Excursion.objects.select_related("category"),
-        pk=excursion_id,
+        slug=slug,
     )
 
     form_data = {
@@ -121,11 +121,11 @@ def excursion_detail(request, excursion_id):
                 booking_date = date.fromisoformat(booking_date_str)
                 participants = int(participants_str)
 
-                already_booked = Booking.objects.filter(
-                    excursion=excursion,
-                    date=booking_date,
-                    is_cancelled=False,
-                ).exists()
+                already_booked = (
+                    Booking.objects.active()
+                    .filter(excursion=excursion, date=booking_date)
+                    .exists()
+                )
 
                 if already_booked:
                     messages.error(
@@ -156,8 +156,8 @@ def excursion_detail(request, excursion_id):
                 messages.error(request, f"Ошибка при бронировании: {exc}")
 
     upcoming_bookings = (
-        excursion.bookings.select_related("user")
-        .filter(is_cancelled=False)
+        excursion.bookings.active()
+        .select_related("user")
         .exclude(date__lt=date.today())
         .order_by("date")
     )
@@ -182,7 +182,10 @@ def available_excursions(request):
     free_excursions = (
         Excursion.objects.select_related("category")
         .filter(is_active=True)
-        .exclude(bookings__date=target_date, bookings__is_cancelled=False)
+        .exclude(
+            bookings__date=target_date,
+            bookings__status=Booking.Status.ACTIVE,
+        )
         .order_by("price")
     )
 

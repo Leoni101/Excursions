@@ -21,7 +21,8 @@
             <option value="-title" {% if sort_param == "-title" %}selected{% endif %}>По названию (Я–А)</option>
             <option value="price" {% if sort_param == "price" %}selected{% endif %}>Сначала дешевле</option>
             <option value="-price" {% if sort_param == "-price" %}selected{% endif %}>Сначала дороже</option>
-            <option value="duration" {% if sort_param == "duration" %}selected{% endif %}>По длительности</option>
+            <option value="duration" {% if sort_param == "duration" %}selected{% endif %}>По длительности (возр.)</option>
+            <option value="-duration" {% if sort_param == "-duration" %}selected{% endif %}>По длительности (убыв.)</option>
             <option value="popular" {% if sort_param == "popular" %}selected{% endif %}>По популярности</option>
         </select>
         <button type="submit">Применить</button>

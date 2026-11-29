@@ -3,13 +3,17 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>{% block title %}Экскурсии{% endblock %}</title>
+    <title>{% block title %}{{ site_name }}{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'homepage/css/style.css' %}">
 </head>
 <body>
     {% include "includes/navigation.html" %}
 
     <main class="container">
+        <p style="font-size: 0.9em; color: #555; margin-bottom: 12px;">
+            {{ site_name }} | Доступно экскурсий в каталоге: <strong>{{ excursions_count }}</strong>
+        </p>
+
         {% if messages %}
             <ul class="messages">
                 {% for message in messages %}

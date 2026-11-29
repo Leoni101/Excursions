@@ -1,6 +1,8 @@
+from datetime import date
+
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db.models import Avg, Count, F, Max, Min, Q, Sum
+from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -10,16 +12,27 @@ from .models import Booking
 
 
 def booking_list(request):
-    """Список бронирований с select_related, фильтрацией и пагинацией."""
-    bookings_qs = Booking.objects.select_related(
-        "excursion", "excursion__category", "user"
-    ).all()
-
     status_filter = request.GET.get("status", "all")
     if status_filter == "active":
-        bookings_qs = bookings_qs.filter(is_cancelled=False)
+        bookings_qs = Booking.objects.active()
     elif status_filter == "cancelled":
-        bookings_qs = bookings_qs.filter(is_cancelled=True)
+        bookings_qs = Booking.objects.cancelled()
+    elif status_filter == "completed":
+        bookings_qs = Booking.objects.completed()
+    else:
+        bookings_qs = Booking.objects.all()
+
+    bookings_qs = bookings_qs.select_related(
+        "excursion", "excursion__category", "user"
+    )
+
+    selected_date_str = request.GET.get("date", "").strip()
+    if selected_date_str:
+        try:
+            selected_date = date.fromisoformat(selected_date_str)
+            bookings_qs = bookings_qs.for_date(selected_date)
+        except ValueError:
+            selected_date_str = ""
 
     q = request.GET.get("q", "").strip()
     if q:
@@ -38,13 +51,13 @@ def booking_list(request):
         "page_obj": page_obj,
         "bookings": page_obj.object_list,
         "status_filter": status_filter,
+        "selected_date": selected_date_str,
         "q": q,
     }
     return render(request, "bookings/booking_list.html", context)
 
 
 def booking_detail(request, booking_id):
-    """Карточка бронирования (аналог booking_detail.html из методички)."""
     booking = get_object_or_404(
         Booking.objects.select_related("excursion", "excursion__category", "user"),
         pk=booking_id,
@@ -59,22 +72,22 @@ def booking_detail(request, booking_id):
 
 @require_POST
 def cancel_booking(request, booking_id):
-    """Отмена бронирования через ORM."""
     booking = get_object_or_404(Booking, pk=booking_id)
-    if not booking.is_cancelled:
-        booking.is_cancelled = True
-        booking.save(update_fields=["is_cancelled"])
+    if booking.status == Booking.Status.ACTIVE:
+        booking.cancel()
         messages.info(request, f"Бронирование №{booking.id} отменено.")
     return redirect("bookings:booking_list")
 
 
 def statistics(request):
-    """Страница ORM-статистики (аналог statistics.html из пункта 5.12 методички)."""
     booking_summary = Booking.objects.aggregate(
         total=Count("id"),
-        active=Count("id", filter=Q(is_cancelled=False)),
-        cancelled=Count("id", filter=Q(is_cancelled=True)),
-        total_participants=Sum("participants", filter=Q(is_cancelled=False)),
+        active=Count("id", filter=Q(status=Booking.Status.ACTIVE)),
+        cancelled=Count("id", filter=Q(status=Booking.Status.CANCELLED)),
+        completed=Count("id", filter=Q(status=Booking.Status.COMPLETED)),
+        total_participants=Sum(
+            "participants", filter=Q(status=Booking.Status.ACTIVE)
+        ),
     )
 
     excursion_summary = Excursion.objects.filter(is_active=True).aggregate(
@@ -84,19 +97,24 @@ def statistics(request):
         max_price=Max("price"),
     )
 
-    # Аннотирование экскурсий: количество активных броней и сумма участников
     by_excursion = (
         Excursion.objects.annotate(
-            bookings_count=Count("bookings", filter=Q(bookings__is_cancelled=False)),
-            guests_sum=Sum("bookings__participants", filter=Q(bookings__is_cancelled=False)),
+            bookings_count=Count(
+                "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
+            ),
+            guests_sum=Sum(
+                "bookings__participants",
+                filter=Q(bookings__status=Booking.Status.ACTIVE),
+            ),
         )
         .order_by("-bookings_count", "title")
     )
 
-    # Аннотирование пользователей по числу броней
     top_users = (
         User.objects.annotate(
-            bookings_count=Count("bookings", filter=Q(bookings__is_cancelled=False))
+            bookings_count=Count(
+                "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
+            )
         )
         .filter(bookings_count__gt=0)
         .order_by("-bookings_count")

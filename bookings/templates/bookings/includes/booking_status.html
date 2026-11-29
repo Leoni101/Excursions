@@ -1,5 +1,7 @@
-{% if b.is_cancelled %}
-    <span style="color: red;">(Отменено)</span>
+{% if b.status == b.Status.CANCELLED %}
+    <span style="color: red;">({{ b.get_status_display }})</span>
+{% elif b.status == b.Status.COMPLETED %}
+    <span style="color: gray;">({{ b.get_status_display }})</span>
 {% else %}
-    <span style="color: green;">(Активно)</span>
+    <span style="color: green;">({{ b.get_status_display }})</span>
 {% endif %}

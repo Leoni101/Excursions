@@ -2,7 +2,6 @@ from django.db import models
 
 
 class User(models.Model):
-
     full_name = models.CharField("ФИО / Имя", max_length=120)
     email = models.EmailField("Email", unique=True)
     phone = models.CharField("Телефон", max_length=30, blank=True)
