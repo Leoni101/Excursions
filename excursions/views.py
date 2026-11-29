@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from bookings.models import Booking
 from users.models import User
+from .forms import ExcursionForm
 from .models import Category, Excursion
 
 ALLOWED_SORTS = {
@@ -73,6 +74,41 @@ def excursion_list(request):
         "filtered_summary": filtered_summary,
     }
     return render(request, "excursions/excursion_list.html", context)
+
+
+def excursion_create(request):
+    if request.method == "POST":
+        form = ExcursionForm(request.POST, request.FILES)
+        if form.is_valid():
+            excursion = form.save()
+            messages.success(request, f"Экскурсия «{excursion.title}» добавлена.")
+            return redirect(excursion.get_absolute_url())
+    else:
+        form = ExcursionForm()
+
+    return render(
+        request,
+        "excursions/excursion_form.html",
+        {"form": form},
+    )
+
+
+def excursion_update(request, slug):
+    excursion = get_object_or_404(Excursion, slug=slug)
+    if request.method == "POST":
+        form = ExcursionForm(request.POST, request.FILES, instance=excursion)
+        if form.is_valid():
+            excursion = form.save()
+            messages.success(request, f"Экскурсия «{excursion.title}» обновлена.")
+            return redirect(excursion.get_absolute_url())
+    else:
+        form = ExcursionForm(instance=excursion)
+
+    return render(
+        request,
+        "excursions/excursion_form.html",
+        {"form": form, "excursion": excursion},
+    )
 
 
 def excursion_detail(request, slug):

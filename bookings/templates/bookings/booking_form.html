@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}{% if booking %}Редактирование бронирования{% else %}Создание бронирования{% endif %}{% endblock %}
+
+{% block content %}
+    {% if booking %}
+        <h1>Редактирование бронирования №{{ booking.id }}</h1>
+    {% else %}
+        <h1>Создание бронирования</h1>
+    {% endif %}
+
+    {% if form.non_field_errors %}
+        <div style="color: #b00020; margin-bottom: 14px;">
+            {% for error in form.non_field_errors %}
+                <div>{{ error }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <div style="margin-bottom: 14px;">
+                {{ field.label_tag }}<br>
+                {{ field }}
+                {% if field.help_text %}
+                    <div style="font-size: 0.85em; color: #555;">{{ field.help_text }}</div>
+                {% endif %}
+                {% for error in field.errors %}
+                    <div style="color: #b00020;">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endfor %}
+
+        <button type="submit" class="btn btn-primary">
+            {% if booking %}Сохранить изменения{% else %}Создать бронирование{% endif %}
+        </button>
+        <a href="{% url 'bookings:booking_list' %}" style="margin-left: 10px;">Отмена</a>
+    </form>
+{% endblock %}

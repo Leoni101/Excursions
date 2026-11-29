@@ -1,18 +1,46 @@
-from datetime import date
-
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from excursions.models import Excursion
 from users.models import User
+from .forms import BookingFilterForm, BookingForm
 from .models import Booking
+
+SORT_FIELDS = {
+    "-date": "-date",
+    "date": "date",
+    "excursion": "excursion__title",
+    "user": "user__full_name",
+}
 
 
 def booking_list(request):
-    status_filter = request.GET.get("status", "all")
+    form = BookingFilterForm(request.GET or None)
+    form_valid = form.is_bound and form.is_valid()
+    error = None
+
+    status_filter = "all"
+    selected_date = None
+    selected_excursion = None
+    selected_user = None
+    q = ""
+    sort = "-date"
+
+    if form.is_bound:
+        if form_valid:
+            status_filter = form.cleaned_data.get("status") or "all"
+            selected_date = form.cleaned_data.get("date")
+            selected_excursion = form.cleaned_data.get("excursion")
+            selected_user = form.cleaned_data.get("user")
+            q = (form.cleaned_data.get("q") or "").strip()
+            sort = form.cleaned_data.get("sort") or "-date"
+        else:
+            error = "Проверьте корректность параметров фильтрации."
+
     if status_filter == "active":
         bookings_qs = Booking.objects.active()
     elif status_filter == "cancelled":
@@ -26,33 +54,37 @@ def booking_list(request):
         "excursion", "excursion__category", "user"
     )
 
-    selected_date_str = request.GET.get("date", "").strip()
-    if selected_date_str:
-        try:
-            selected_date = date.fromisoformat(selected_date_str)
+    if form_valid:
+        if selected_date:
             bookings_qs = bookings_qs.for_date(selected_date)
-        except ValueError:
-            selected_date_str = ""
+        if selected_excursion:
+            bookings_qs = bookings_qs.filter(excursion=selected_excursion)
+        if selected_user:
+            bookings_qs = bookings_qs.filter(user=selected_user)
+        if q:
+            q_lower = q.lower()
+            matching_ids = [
+                b.id
+                for b in bookings_qs
+                if q_lower in b.excursion.title.lower()
+                or q_lower in b.user.full_name.lower()
+            ]
+            bookings_qs = bookings_qs.filter(id__in=matching_ids)
 
-    q = request.GET.get("q", "").strip()
-    if q:
-        q_lower = q.lower()
-        matching_ids = [
-            b.id
-            for b in bookings_qs
-            if q_lower in b.excursion.title.lower() or q_lower in b.user.full_name.lower()
-        ]
-        bookings_qs = bookings_qs.filter(id__in=matching_ids)
+    bookings_qs = bookings_qs.order_by(SORT_FIELDS.get(sort, "-date"), "-id")
 
     paginator = Paginator(bookings_qs, 6)
     page_obj = paginator.get_page(request.GET.get("page"))
 
+    query_params = request.GET.copy()
+    query_params.pop("page", None)
+
     context = {
         "page_obj": page_obj,
         "bookings": page_obj.object_list,
-        "status_filter": status_filter,
-        "selected_date": selected_date_str,
-        "q": q,
+        "form": form,
+        "error": error,
+        "query_string": query_params.urlencode(),
     }
     return render(request, "bookings/booking_list.html", context)
 
@@ -70,12 +102,77 @@ def booking_detail(request, booking_id):
     )
 
 
+def booking_create(request):
+    if request.method == "POST":
+        form = BookingForm(request.POST)
+        if form.is_valid():
+            excursion = form.cleaned_data["excursion"]
+            booking_date = form.cleaned_data["date"]
+            is_booked = (
+                Booking.objects.active()
+                .filter(excursion=excursion, date=booking_date)
+                .exists()
+            )
+            if is_booked:
+                form.add_error(
+                    None,
+                    "Выбранная экскурсия уже забронирована на эту дату.",
+                )
+            else:
+                booking = form.save()
+                messages.success(
+                    request, f"Бронирование №{booking.id} успешно создано."
+                )
+                return redirect("bookings:booking_list")
+    else:
+        form = BookingForm(initial={"date": timezone.localdate()})
+
+    return render(
+        request,
+        "bookings/booking_form.html",
+        {"form": form},
+    )
+
+
+def booking_update(request, booking_id):
+    booking = get_object_or_404(Booking, pk=booking_id)
+    if request.method == "POST":
+        form = BookingForm(request.POST, instance=booking)
+        if form.is_valid():
+            excursion = form.cleaned_data["excursion"]
+            booking_date = form.cleaned_data["date"]
+            is_booked = (
+                Booking.objects.active()
+                .filter(excursion=excursion, date=booking_date)
+                .exclude(pk=booking.pk)
+                .exists()
+            )
+            if is_booked:
+                form.add_error(
+                    None,
+                    "Выбранная экскурсия уже забронирована на эту дату.",
+                )
+            else:
+                form.save()
+                messages.success(
+                    request, f"Бронирование №{booking.id} обновлено."
+                )
+                return redirect("bookings:booking_list")
+    else:
+        form = BookingForm(instance=booking)
+
+    return render(
+        request,
+        "bookings/booking_form.html",
+        {"form": form, "booking": booking},
+    )
+
+
 @require_POST
 def cancel_booking(request, booking_id):
-    booking = get_object_or_404(Booking, pk=booking_id)
-    if booking.status == Booking.Status.ACTIVE:
-        booking.cancel()
-        messages.info(request, f"Бронирование №{booking.id} отменено.")
+    booking = get_object_or_404(Booking.objects.active(), pk=booking_id)
+    booking.cancel()
+    messages.info(request, f"Бронирование №{booking.id} отменено.")
     return redirect("bookings:booking_list")
 
 

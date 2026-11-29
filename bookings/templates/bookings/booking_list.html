@@ -3,28 +3,38 @@
 {% block title %}Список бронирований{% endblock %}
 
 {% block content %}
-    <h1>Список бронирований</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h1>Список бронирований</h1>
+        <a href="{% url 'bookings:booking_create' %}" class="btn btn-primary">Создать бронирование</a>
+    </div>
 
-    <form method="get" style="margin-bottom: 20px; display: flex; gap: 10px; align-items: center;">
-        <input type="text" name="q" value="{{ q }}" placeholder="Поиск по экскурсии или клиенту...">
-        <select name="status">
-            <option value="all" {% if status_filter == "all" %}selected{% endif %}>Все статусы</option>
-            <option value="active" {% if status_filter == "active" %}selected{% endif %}>Только активные</option>
-            <option value="cancelled" {% if status_filter == "cancelled" %}selected{% endif %}>Только отменённые</option>
-            <option value="completed" {% if status_filter == "completed" %}selected{% endif %}>Только завершённые</option>
-        </select>
-        <button type="submit">Фильтровать</button>
-        <a href="{% url 'bookings:booking_list' %}">Сбросить</a>
+    {% if error %}
+        <div style="color: #b00020; margin-bottom: 12px;">{{ error }}</div>
+    {% endif %}
+
+    <form method="get" style="margin-bottom: 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+        {% for field in form %}
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+                {{ field.label_tag }}
+                {{ field }}
+                {% for field_error in field.errors %}
+                    <small style="color: #b00020;">{{ field_error }}</small>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <button type="submit">Применить фильтры</button>
+        <a href="{% url 'bookings:booking_list' %}">Сбросить фильтры</a>
     </form>
 
     <ul>
         {% for b in bookings %}
-            <li style="margin-bottom: 10px;">
+            <li style="margin-bottom: 12px;">
                 <a href="{% url 'bookings:booking_detail' b.id %}">Бронь №{{ b.id }}</a>:
                 <a href="{{ b.excursion.get_absolute_url }}">{{ b.excursion.title }}</a>
                 — клиент <strong>{{ b.user.full_name }}</strong>, дата <strong>{{ b.date }}</strong> ({{ b.participants }} чел.)
                 {% include "bookings/includes/booking_status.html" %}
                 {% if b.status == b.Status.ACTIVE %}
+                    <a href="{% url 'bookings:booking_update' b.id %}" style="margin-left: 8px;">Редактировать</a>
                     <form method="post" action="{% url 'bookings:cancel_booking' b.id %}" style="display: inline; margin-left: 8px;">
                         {% csrf_token %}
                         <button type="submit">Отменить</button>
@@ -39,11 +49,11 @@
     {% if page_obj.has_other_pages %}
         <div style="margin-top: 20px;">
             {% if page_obj.has_previous %}
-                <a href="?page={{ page_obj.previous_page_number }}&status={{ status_filter }}&q={{ q }}">← Назад</a>
+                <a href="?page={{ page_obj.previous_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">← Назад</a>
             {% endif %}
             <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
             {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}&status={{ status_filter }}&q={{ q }}">Вперёд →</a>
+                <a href="?page={{ page_obj.next_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">Вперёд →</a>
             {% endif %}
         </div>
     {% endif %}

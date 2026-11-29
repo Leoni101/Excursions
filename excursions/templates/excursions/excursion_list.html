@@ -3,7 +3,10 @@
 {% block title %}Список экскурсий{% endblock %}
 
 {% block content %}
-    <h1>Доступные экскурсии</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h1>Доступные экскурсии</h1>
+        <a href="{% url 'excursions:excursion_create' %}" class="btn btn-primary">Добавить экскурсию</a>
+    </div>
 
     <form method="get" style="margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap;">
         <input type="text" name="q" value="{{ search_query }}" placeholder="Поиск по названию...">

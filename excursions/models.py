@@ -37,6 +37,12 @@ class Excursion(models.Model):
         editable=False,
     )
     description = models.TextField("Описание программы", blank=True)
+    image = models.ImageField(
+        "Фотография экскурсии",
+        upload_to="excursions/",
+        blank=True,
+        null=True,
+    )
     price = models.DecimalField(
         "Цена (руб.)",
         max_digits=10,

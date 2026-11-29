@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}{% if excursion %}Редактирование экскурсии{% else %}Добавление экскурсии{% endif %}{% endblock %}
+
+{% block content %}
+    {% if excursion %}
+        <h1>Редактирование экскурсии: {{ excursion.title }}</h1>
+    {% else %}
+        <h1>Добавление новой экскурсии</h1>
+    {% endif %}
+
+    {% if form.non_field_errors %}
+        <div style="color: #b00020; margin-bottom: 14px;">
+            {% for error in form.non_field_errors %}
+                <div>{{ error }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {% for field in form %}
+            <div style="margin-bottom: 14px;">
+                {{ field.label_tag }}<br>
+                {{ field }}
+                {% for error in field.errors %}
+                    <div style="color: #b00020;">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endfor %}
+
+        <button type="submit" class="btn btn-primary">
+            {% if excursion %}Сохранить изменения{% else %}Создать экскурсию{% endif %}
+        </button>
+        <a href="{% url 'excursions:excursion_list' %}" style="margin-left: 10px;">Отмена</a>
+    </form>
+{% endblock %}

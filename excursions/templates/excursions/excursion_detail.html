@@ -3,7 +3,17 @@
 {% block title %}{{ excursion.title }}{% endblock %}
 
 {% block content %}
-    <h1>{{ excursion.title }}</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h1>{{ excursion.title }}</h1>
+        <a href="{% url 'excursions:excursion_update' excursion.slug %}" class="btn btn-primary">Редактировать экскурсию</a>
+    </div>
+
+    {% if excursion.image %}
+        <img src="{{ excursion.image.url }}" alt="{{ excursion.title }}" style="max-width: 500px; display: block; margin-bottom: 16px;">
+    {% else %}
+        <p>Изображение не загружено.</p>
+    {% endif %}
+
     {% if excursion.category %}
         <p><strong>Категория:</strong> {{ excursion.category.name }}</p>
     {% endif %}
