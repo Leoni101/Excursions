@@ -11,14 +11,14 @@ def index(request):
         total=Count("id"),
         avg_price=Avg("price"),
     )
-    active_bookings = Booking.objects.filter(is_cancelled=False).count()
+    active_bookings = Booking.objects.active().count()
 
     popular_excursions = (
         Excursion.objects.select_related("category")
         .filter(is_active=True)
         .annotate(
             active_bookings_count=Count(
-                "bookings", filter=Q(bookings__is_cancelled=False)
+                "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
             )
         )
         .order_by("-active_bookings_count", "price")[:3]
