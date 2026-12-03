@@ -1,9 +1,7 @@
 {% extends "base.html" %}
 
-{% block title %}Бронирование №{{ booking.id }}{% endblock %}
-
 {% block content %}
-    <h1>Бронирование №{{ booking.id }}</h1>
+    <h1>{{ title }}</h1>
     <p><strong>Экскурсия:</strong> <a href="{{ booking.excursion.get_absolute_url }}">{{ booking.excursion.title }}</a></p>
     <p><strong>Клиент:</strong> {{ booking.user.full_name }} ({{ booking.user.email }})</p>
     <p><strong>Дата:</strong> {{ booking.date }}</p>

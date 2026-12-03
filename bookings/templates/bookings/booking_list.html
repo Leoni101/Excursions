@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 
-{% block title %}Список бронирований{% endblock %}
-
 {% block content %}
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h1>Список бронирований</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <h1>{{ title }}</h1>
         <a href="{% url 'bookings:booking_create' %}" class="btn btn-primary">Создать бронирование</a>
     </div>
+
+    {% if page_description %}
+        <p style="color: #555; margin-bottom: 12px;">{{ page_description }}</p>
+    {% endif %}
+
+    <p style="margin-bottom: 16px;">Всего бронирований по выбранным условиям: <strong>{{ total_bookings }}</strong></p>
 
     {% if error %}
         <div style="color: #b00020; margin-bottom: 12px;">{{ error }}</div>
@@ -46,14 +50,14 @@
         {% endfor %}
     </ul>
 
-    {% if page_obj.has_other_pages %}
+    {% if is_paginated %}
         <div style="margin-top: 20px;">
             {% if page_obj.has_previous %}
-                <a href="?page={{ page_obj.previous_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">← Назад</a>
+                <a href="{% querystring page=page_obj.previous_page_number %}">← Назад</a>
             {% endif %}
-            <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+            <span>Страница {{ page_obj.number }} из {{ paginator.num_pages }}</span>
             {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}{% if query_string %}&{{ query_string }}{% endif %}">Вперёд →</a>
+                <a href="{% querystring page=page_obj.next_page_number %}">Вперёд →</a>
             {% endif %}
         </div>
     {% endif %}

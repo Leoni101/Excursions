@@ -3,11 +3,12 @@ from datetime import date
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Q
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from bookings.models import Booking
+from excursion_web.utils import DataMixin
 from users.models import User
 from .forms import ExcursionForm
 from .models import Category, Excursion
@@ -23,109 +24,136 @@ ALLOWED_SORTS = {
 }
 
 
-def excursion_list(request):
-    queryset = (
-        Excursion.objects.select_related("category")
-        .filter(is_active=True)
-        .annotate(
-            active_bookings_count=Count(
-                "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
+class ExcursionListView(DataMixin, ListView):
+    model = Excursion
+    template_name = "excursions/excursion_list.html"
+    context_object_name = "excursions"
+    paginate_by = 4
+    title_page = "Каталог экскурсий"
+
+    def get_queryset(self):
+        queryset = (
+            Excursion.objects.select_related("category")
+            .filter(is_active=True)
+            .annotate(
+                active_bookings_count=Count(
+                    "bookings", filter=Q(bookings__status=Booking.Status.ACTIVE)
+                )
             )
         )
-    )
 
-    category_slug = request.GET.get("category", "").strip()
-    if category_slug:
-        queryset = queryset.filter(category__slug=category_slug)
+        self.category_slug = self.request.GET.get("category", "").strip()
+        if self.category_slug:
+            queryset = queryset.filter(category__slug=self.category_slug)
 
-    max_price = request.GET.get("max_price", "").strip()
-    if max_price.isdigit():
-        queryset = queryset.filter(price__lte=int(max_price))
+        self.max_price = self.request.GET.get("max_price", "").strip()
+        if self.max_price.isdigit():
+            queryset = queryset.filter(price__lte=int(self.max_price))
 
-    sort_param = request.GET.get("sort", "title")
-    queryset = queryset.order_by(ALLOWED_SORTS.get(sort_param, "title"), "id")
+        self.sort_param = self.request.GET.get("sort", "title")
+        queryset = queryset.order_by(ALLOWED_SORTS.get(self.sort_param, "title"), "id")
 
-    search_query = request.GET.get("q", "").strip()
-    if search_query:
-        q_lower = search_query.lower()
-        matching_ids = [
-            exc.id
-            for exc in queryset
-            if q_lower in exc.title.lower() or q_lower in exc.description.lower()
-        ]
-        queryset = queryset.filter(id__in=matching_ids)
+        self.search_query = self.request.GET.get("q", "").strip()
+        if self.search_query:
+            q_lower = self.search_query.lower()
+            matching_ids = [
+                exc.id
+                for exc in queryset
+                if q_lower in exc.title.lower() or q_lower in exc.description.lower()
+            ]
+            queryset = queryset.filter(id__in=matching_ids)
 
-    filtered_summary = queryset.aggregate(
-        found_count=Count("id"),
-        avg_price=Avg("price"),
-    )
+        self.filtered_summary = queryset.aggregate(
+            found_count=Count("id"),
+            avg_price=Avg("price"),
+        )
+        return queryset
 
-    paginator = Paginator(queryset, 4)
-    page_obj = paginator.get_page(request.GET.get("page"))
-
-    context = {
-        "page_obj": page_obj,
-        "excursions": page_obj.object_list,
-        "categories": Category.objects.all(),
-        "search_query": search_query,
-        "selected_category": category_slug,
-        "max_price": max_price,
-        "sort_param": sort_param,
-        "filtered_summary": filtered_summary,
-    }
-    return render(request, "excursions/excursion_list.html", context)
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            categories=Category.objects.all(),
+            search_query=self.search_query,
+            selected_category=self.category_slug,
+            max_price=self.max_price,
+            sort_param=self.sort_param,
+            filtered_summary=self.filtered_summary,
+        )
 
 
-def excursion_create(request):
-    if request.method == "POST":
-        form = ExcursionForm(request.POST, request.FILES)
-        if form.is_valid():
-            excursion = form.save()
-            messages.success(request, f"Экскурсия «{excursion.title}» добавлена.")
-            return redirect(excursion.get_absolute_url())
-    else:
-        form = ExcursionForm()
+class ExcursionCreateView(DataMixin, CreateView):
+    model = Excursion
+    form_class = ExcursionForm
+    template_name = "excursions/excursion_form.html"
+    title_page = "Добавление экскурсии"
 
-    return render(
-        request,
-        "excursions/excursion_form.html",
-        {"form": form},
-    )
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, f"Экскурсия «{self.object.title}» добавлена.")
+        return response
 
 
-def excursion_update(request, slug):
-    excursion = get_object_or_404(Excursion, slug=slug)
-    if request.method == "POST":
-        form = ExcursionForm(request.POST, request.FILES, instance=excursion)
-        if form.is_valid():
-            excursion = form.save()
-            messages.success(request, f"Экскурсия «{excursion.title}» обновлена.")
-            return redirect(excursion.get_absolute_url())
-    else:
-        form = ExcursionForm(instance=excursion)
+class ExcursionUpdateView(DataMixin, UpdateView):
+    model = Excursion
+    form_class = ExcursionForm
+    template_name = "excursions/excursion_form.html"
+    context_object_name = "excursion"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
+    title_page = "Редактирование экскурсии"
 
-    return render(
-        request,
-        "excursions/excursion_form.html",
-        {"form": form, "excursion": excursion},
-    )
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            title=f"Редактирование: {self.object.title}",
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, f"Экскурсия «{self.object.title}» обновлена.")
+        return response
 
 
-def excursion_detail(request, slug):
-    excursion = get_object_or_404(
-        Excursion.objects.select_related("category"),
-        slug=slug,
-    )
+class ExcursionDetailView(DataMixin, DetailView):
+    model = Excursion
+    template_name = "excursions/excursion_detail.html"
+    context_object_name = "excursion"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"
 
-    form_data = {
-        "full_name": "",
-        "email": "",
-        "phone": "",
-        "date": "",
-        "participants": "1",
-    }
+    def get_queryset(self):
+        return Excursion.objects.select_related("category")
 
-    if request.method == "POST":
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        upcoming_bookings = (
+            self.object.bookings.active()
+            .select_related("user")
+            .exclude(date__lt=date.today())
+            .order_by("date")
+        )
+        form_data = kwargs.get(
+            "form_data",
+            {
+                "full_name": "",
+                "email": "",
+                "phone": "",
+                "date": "",
+                "participants": "1",
+            },
+        )
+        return self.get_mixin_context(
+            context,
+            title=f"Экскурсия: {self.object.title}",
+            upcoming_bookings=upcoming_bookings,
+            today_iso=date.today().isoformat(),
+            form_data=form_data,
+        )
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
         full_name = request.POST.get("full_name", "").strip()
         email = request.POST.get("email", "").strip()
         phone = request.POST.get("phone", "").strip()
@@ -159,7 +187,7 @@ def excursion_detail(request, slug):
 
                 already_booked = (
                     Booking.objects.active()
-                    .filter(excursion=excursion, date=booking_date)
+                    .filter(excursion=self.object, date=booking_date)
                     .exists()
                 )
 
@@ -179,7 +207,7 @@ def excursion_detail(request, slug):
                         user.save(update_fields=["full_name", "phone"])
 
                     booking = Booking(
-                        excursion=excursion,
+                        excursion=self.object,
                         user=user,
                         date=booking_date,
                         participants=participants,
@@ -191,20 +219,8 @@ def excursion_detail(request, slug):
             except (ValueError, ValidationError) as exc:
                 messages.error(request, f"Ошибка при бронировании: {exc}")
 
-    upcoming_bookings = (
-        excursion.bookings.active()
-        .select_related("user")
-        .exclude(date__lt=date.today())
-        .order_by("date")
-    )
-
-    context = {
-        "excursion": excursion,
-        "upcoming_bookings": upcoming_bookings,
-        "today_iso": date.today().isoformat(),
-        "form_data": form_data,
-    }
-    return render(request, "excursions/excursion_detail.html", context)
+        context = self.get_context_data(form_data=form_data)
+        return self.render_to_response(context)
 
 
 def available_excursions(request):
@@ -226,6 +242,7 @@ def available_excursions(request):
     )
 
     context = {
+        "title": "Свободные даты",
         "free_excursions": free_excursions,
         "selected_date": selected_date_str,
         "today_iso": date.today().isoformat(),

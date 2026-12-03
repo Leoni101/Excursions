@@ -1,10 +1,12 @@
 from django.contrib import messages
-from django.core.paginator import Paginator
 from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from excursion_web.utils import DataMixin
 from excursions.models import Excursion
 from users.models import User
 from .forms import BookingFilterForm, BookingForm
@@ -18,154 +20,178 @@ SORT_FIELDS = {
 }
 
 
-def booking_list(request):
-    form = BookingFilterForm(request.GET or None)
-    form_valid = form.is_bound and form.is_valid()
-    error = None
+class BookingListView(DataMixin, ListView):
+    model = Booking
+    template_name = "bookings/booking_list.html"
+    context_object_name = "bookings"
+    allow_empty = True
+    title_page = "Список бронирований"
+    extra_context = {
+        "page_description": "Просмотр, фильтрация и управление бронированиями экскурсий",
+    }
 
-    status_filter = "all"
-    selected_date = None
-    selected_excursion = None
-    selected_user = None
-    q = ""
-    sort = "-date"
+    def get_queryset(self):
+        self.filter_form = BookingFilterForm(self.request.GET or None)
+        self.filter_valid = self.filter_form.is_bound and self.filter_form.is_valid()
 
-    if form.is_bound:
-        if form_valid:
-            status_filter = form.cleaned_data.get("status") or "all"
-            selected_date = form.cleaned_data.get("date")
-            selected_excursion = form.cleaned_data.get("excursion")
-            selected_user = form.cleaned_data.get("user")
-            q = (form.cleaned_data.get("q") or "").strip()
-            sort = form.cleaned_data.get("sort") or "-date"
+        self.status_filter = "all"
+        self.selected_date = None
+        self.selected_excursion = None
+        self.selected_user = None
+        self.q = ""
+        self.sort = "-date"
+
+        if self.filter_valid:
+            self.status_filter = self.filter_form.cleaned_data.get("status") or "all"
+            self.selected_date = self.filter_form.cleaned_data.get("date")
+            self.selected_excursion = self.filter_form.cleaned_data.get("excursion")
+            self.selected_user = self.filter_form.cleaned_data.get("user")
+            self.q = (self.filter_form.cleaned_data.get("q") or "").strip()
+            self.sort = self.filter_form.cleaned_data.get("sort") or "-date"
+
+        if self.status_filter == "active":
+            bookings_qs = Booking.objects.active()
+        elif self.status_filter == "cancelled":
+            bookings_qs = Booking.objects.cancelled()
+        elif self.status_filter == "completed":
+            bookings_qs = Booking.objects.completed()
         else:
+            bookings_qs = Booking.objects.all()
+
+        bookings_qs = bookings_qs.select_related(
+            "excursion", "excursion__category", "user"
+        )
+
+        if self.filter_valid:
+            if self.selected_date:
+                bookings_qs = bookings_qs.for_date(self.selected_date)
+            if self.selected_excursion:
+                bookings_qs = bookings_qs.filter(excursion=self.selected_excursion)
+            if self.selected_user:
+                bookings_qs = bookings_qs.filter(user=self.selected_user)
+            if self.q:
+                q_lower = self.q.lower()
+                matching_ids = [
+                    b.id
+                    for b in bookings_qs
+                    if q_lower in b.excursion.title.lower()
+                    or q_lower in b.user.full_name.lower()
+                ]
+                bookings_qs = bookings_qs.filter(id__in=matching_ids)
+
+        return bookings_qs.order_by(SORT_FIELDS.get(self.sort, "-date"), "-id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        error = None
+        if self.filter_form.is_bound and not self.filter_valid:
             error = "Проверьте корректность параметров фильтрации."
 
-    if status_filter == "active":
-        bookings_qs = Booking.objects.active()
-    elif status_filter == "cancelled":
-        bookings_qs = Booking.objects.cancelled()
-    elif status_filter == "completed":
-        bookings_qs = Booking.objects.completed()
-    else:
-        bookings_qs = Booking.objects.all()
-
-    bookings_qs = bookings_qs.select_related(
-        "excursion", "excursion__category", "user"
-    )
-
-    if form_valid:
-        if selected_date:
-            bookings_qs = bookings_qs.for_date(selected_date)
-        if selected_excursion:
-            bookings_qs = bookings_qs.filter(excursion=selected_excursion)
-        if selected_user:
-            bookings_qs = bookings_qs.filter(user=selected_user)
-        if q:
-            q_lower = q.lower()
-            matching_ids = [
-                b.id
-                for b in bookings_qs
-                if q_lower in b.excursion.title.lower()
-                or q_lower in b.user.full_name.lower()
-            ]
-            bookings_qs = bookings_qs.filter(id__in=matching_ids)
-
-    bookings_qs = bookings_qs.order_by(SORT_FIELDS.get(sort, "-date"), "-id")
-
-    paginator = Paginator(bookings_qs, 6)
-    page_obj = paginator.get_page(request.GET.get("page"))
-
-    query_params = request.GET.copy()
-    query_params.pop("page", None)
-
-    context = {
-        "page_obj": page_obj,
-        "bookings": page_obj.object_list,
-        "form": form,
-        "error": error,
-        "query_string": query_params.urlencode(),
-    }
-    return render(request, "bookings/booking_list.html", context)
+        return self.get_mixin_context(
+            context,
+            form=self.filter_form,
+            error=error,
+            total_bookings=context["paginator"].count,
+        )
 
 
-def booking_detail(request, booking_id):
-    booking = get_object_or_404(
-        Booking.objects.select_related("excursion", "excursion__category", "user"),
-        pk=booking_id,
-    )
-    total_cost = booking.excursion.price * booking.participants
-    return render(
-        request,
-        "bookings/booking_detail.html",
-        {"booking": booking, "total_cost": total_cost},
-    )
+class BookingDetailView(DataMixin, DetailView):
+    model = Booking
+    template_name = "bookings/booking_detail.html"
+    context_object_name = "booking"
+    pk_url_kwarg = "booking_id"
+
+    def get_queryset(self):
+        return Booking.objects.select_related(
+            "excursion", "excursion__category", "user"
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        total_cost = self.object.excursion.price * self.object.participants
+        return self.get_mixin_context(
+            context,
+            title=f"Бронирование №{self.object.pk}",
+            total_cost=total_cost,
+        )
 
 
-def booking_create(request):
-    if request.method == "POST":
-        form = BookingForm(request.POST)
-        if form.is_valid():
-            excursion = form.cleaned_data["excursion"]
-            booking_date = form.cleaned_data["date"]
-            is_booked = (
-                Booking.objects.active()
-                .filter(excursion=excursion, date=booking_date)
-                .exists()
+class BookingCreateView(DataMixin, CreateView):
+    model = Booking
+    form_class = BookingForm
+    template_name = "bookings/booking_form.html"
+    context_object_name = "booking"
+    success_url = reverse_lazy("bookings:booking_list")
+    title_page = "Создание бронирования"
+
+    def get_initial(self):
+        initial = super().get_initial()
+        initial["date"] = timezone.localdate()
+        if self.request.user.is_authenticated and getattr(self.request.user, "email", None):
+            client = User.objects.filter(email=self.request.user.email).first()
+            if client:
+                initial["user"] = client
+        return initial
+
+    def form_valid(self, form):
+        excursion = form.cleaned_data["excursion"]
+        booking_date = form.cleaned_data["date"]
+        is_booked = (
+            Booking.objects.active()
+            .filter(excursion=excursion, date=booking_date)
+            .exists()
+        )
+        if is_booked:
+            form.add_error(
+                None,
+                "Выбранная экскурсия уже забронирована на эту дату.",
             )
-            if is_booked:
-                form.add_error(
-                    None,
-                    "Выбранная экскурсия уже забронирована на эту дату.",
-                )
-            else:
-                booking = form.save()
-                messages.success(
-                    request, f"Бронирование №{booking.id} успешно создано."
-                )
-                return redirect("bookings:booking_list")
-    else:
-        form = BookingForm(initial={"date": timezone.localdate()})
+            return self.form_invalid(form)
 
-    return render(
-        request,
-        "bookings/booking_form.html",
-        {"form": form},
-    )
+        response = super().form_valid(form)
+        messages.success(
+            self.request, f"Бронирование №{self.object.id} успешно создано."
+        )
+        return response
 
 
-def booking_update(request, booking_id):
-    booking = get_object_or_404(Booking, pk=booking_id)
-    if request.method == "POST":
-        form = BookingForm(request.POST, instance=booking)
-        if form.is_valid():
-            excursion = form.cleaned_data["excursion"]
-            booking_date = form.cleaned_data["date"]
-            is_booked = (
-                Booking.objects.active()
-                .filter(excursion=excursion, date=booking_date)
-                .exclude(pk=booking.pk)
-                .exists()
+class BookingUpdateView(DataMixin, UpdateView):
+    model = Booking
+    form_class = BookingForm
+    template_name = "bookings/booking_form.html"
+    context_object_name = "booking"
+    pk_url_kwarg = "booking_id"
+    success_url = reverse_lazy("bookings:booking_list")
+    title_page = "Редактирование бронирования"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(
+            context,
+            title=f"Редактирование бронирования №{self.object.pk}",
+        )
+
+    def form_valid(self, form):
+        excursion = form.cleaned_data["excursion"]
+        booking_date = form.cleaned_data["date"]
+        is_booked = (
+            Booking.objects.active()
+            .filter(excursion=excursion, date=booking_date)
+            .exclude(pk=self.object.pk)
+            .exists()
+        )
+        if is_booked:
+            form.add_error(
+                None,
+                "Выбранная экскурсия уже забронирована на эту дату.",
             )
-            if is_booked:
-                form.add_error(
-                    None,
-                    "Выбранная экскурсия уже забронирована на эту дату.",
-                )
-            else:
-                form.save()
-                messages.success(
-                    request, f"Бронирование №{booking.id} обновлено."
-                )
-                return redirect("bookings:booking_list")
-    else:
-        form = BookingForm(instance=booking)
+            return self.form_invalid(form)
 
-    return render(
-        request,
-        "bookings/booking_form.html",
-        {"form": form, "booking": booking},
-    )
+        response = super().form_valid(form)
+        messages.success(
+            self.request, f"Бронирование №{self.object.id} обновлено."
+        )
+        return response
 
 
 @require_POST
@@ -218,6 +244,7 @@ def statistics(request):
     )
 
     context = {
+        "title": "Статистика",
         "booking_summary": booking_summary,
         "excursion_summary": excursion_summary,
         "by_excursion": by_excursion,
